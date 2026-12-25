@@ -11,10 +11,12 @@ import asyncio
 from contextlib import asynccontextmanager
 from dotenv import load_dotenv
 import monitor
+import nvd
 import triage
 
 load_dotenv(triage.ROOT / '.env', interpolate=False)
 feed = monitor.Feed()
+nvd_feed = nvd.Feed()
 
 
 @asynccontextmanager
@@ -22,6 +24,7 @@ async def lifespan(application):
     async def schedule():
         while True:
             feed.tick(analyze_post)
+            nvd_feed.tick(analyze_cve)
             await asyncio.sleep(15)
     task = asyncio.create_task(schedule())
     try:
@@ -108,6 +111,25 @@ def start_feed():
     if not feed.start(analyze_post):
         raise HTTPException(409, '処理中です。')
     return {'started': True}
+
+
+def analyze_cve(row):
+    evidence = Advisory(summary=row['summary'], source=row['source'],
+                        exploited='yes' if row['kev'] else 'unknown').model_dump(exclude={'use_ai'})
+    evidence['id']=row['id']
+    return triage.assess([evidence],triage.claude)
+
+
+@app.get('/api/nvd')
+def nvd_status(page: int=0):
+    return nvd_feed.snapshot(max(0,page))
+
+
+@app.post('/api/nvd')
+def fetch_nvd():
+    if not nvd_feed.start(analyze_cve):
+        raise HTTPException(409,'NVD処理中')
+    return {'started':True}
 
 
 if __name__ == '__main__':

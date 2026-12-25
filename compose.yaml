@@ -4,6 +4,9 @@ services:
     ports:
       - "127.0.0.1:8765:8765"
     environment:
+      NVD_API_KEY: "${NVD_API_KEY:-}"
+      NVD_MAX_ANALYSES: "${NVD_MAX_ANALYSES:-0}"
+      NVD_DAILY_JST: "${NVD_DAILY_JST:-}"
       X_BEARER_TOKEN: "${X_BEARER_TOKEN:-}"
       ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY:-}"
       ANTHROPIC_MODEL: "${ANTHROPIC_MODEL:-}"

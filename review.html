@@ -20,6 +20,13 @@ article{overflow-wrap:anywhere}#empty{margin:50px auto;text-align:center}blockqu
 <p id="config"></p><small id="query"></small>
 <p id="progress" role="status"></p><div id="posts"></div>
 </section>
+<section style="margin-bottom:20px;overflow-wrap:anywhere">
+<footer><h2>NVD　直近24時間の新規・更新</h2><button class="primary" id="nscan" disabled>NVDを取得</button></footer>
+<p id="nconfig"></p><p id="nmsg" role="status"></p>
+<div id="nlist" style="max-height:360px;overflow:auto"></div>
+<footer id="npages" hidden><button id="prev">前へ</button><small id="range"></small><button id="next">次へ</button></footer>
+<small>This product uses data from the NVD API but is not endorsed or certified by the NVD.</small>
+</section>
 <main><form id="entry">
 <header><h2>脆弱性情報</h2><button type="button" id="demo">サンプル入力</button></header>
 <label>投稿・アドバイザリの本文<textarea name="summary" rows="7" required maxlength="20000" placeholder="Teamsの投稿やベンダーの発表文を1件貼り付け"></textarea></label>
@@ -116,4 +123,49 @@ async function poll(){
  setTimeout(poll,3000);
 }
 poll();
+let pageNo=0,lastView='',requestNo=0;
+async function nrefresh(){
+ const id=++requestNo;
+ try{
+ const data=await (await fetch('/api/nvd?page='+pageNo)).json();
+ if(id!==requestNo)return;
+ el('nscan').disabled=data.busy;
+ el('nconfig').textContent=(data.key?'NVDキー設定済み':'キーなし')+' ／ 自動実行 '+(data.daily?data.daily+' JST':'オフ')+' ／ '+(data.limit&&data.ai?'Claudeに最大'+data.limit+'件を送信':'取得のみ')+' ／ KEV掲載・CVSS順';
+ el('nmsg').textContent=data.message;
+ if(pageNo>0&&pageNo*25>=data.total){pageNo=0;return nrefresh()}
+ const key=pageNo+'-'+data.revision;
+ if(key===lastView)return;
+ lastView=key;
+ el('npages').style.display=data.total>25?'flex':'none';
+ el('range').textContent=(pageNo*25+1)+'–'+(pageNo*25+data.rows.length)+' / '+data.total;
+ el('prev').disabled=!pageNo;el('next').disabled=(pageNo+1)*25>=data.total;
+ el('nlist').replaceChildren();
+ for(const row of data.rows){
+  const btn=document.createElement('button'),desc=document.createElement('p');
+  btn.textContent=[row.kind,row.id,row.label,row.kev?'KEV':'',row.result?row.result.priority+' '+row.result.status:'未判定'].filter(Boolean).join('　');
+  desc.textContent=row.summary.split('\n').slice(1).join(' ').slice(0,170);
+  btn.onclick=()=>{
+   if(el('submitBtn').disabled||(current&&!confirm('未保存のレビュー内容は失われます。続けますか？')))return;
+   form.reset();
+   const input={summary:row.summary,source:row.source,exploited:row.kev?'yes':'unknown'};
+   for(const [k,v] of Object.entries(input))form.elements[k].value=v;
+   form.elements.use_ai.checked=data.ai;
+   if(row.result)showRow(input,row.result);
+   el('entry').scrollIntoView();
+  };
+  el('nlist').append(btn,desc);
+ }
+ }catch{el('nmsg').textContent='NVDの状態を取得できません。'}
+}
+el('prev').onclick=()=>{pageNo--;nrefresh()};
+el('next').onclick=()=>{pageNo++;nrefresh()};
+el('nscan').onclick=async()=>{
+ el('nscan').disabled=true;
+ try{
+ const r=await fetch('/api/nvd',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+ if(!r.ok)throw Error();
+ pageNo=0;await nrefresh();
+ }catch{el('nmsg').textContent='NVD取得を開始できませんでした。'}
+};
+nrefresh();setInterval(nrefresh,4000);
 </script></html>

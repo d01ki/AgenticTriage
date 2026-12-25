@@ -25,6 +25,22 @@ docker compose up -d --build
 
 起動後は [レビュー画面](http://127.0.0.1:8765) で「サンプル入力」→「一次判定する」を選ぶ。架空の公開ゲートウェイの例では「緊急確認」となる。
 
+## NVDモニター
+
+「NVDを取得」で [CVE API 2.0](https://nvd.nist.gov/developers/vulnerabilities) の直近24時間の更新を取得する。キーは任意。[NVDキー申請](https://nvd.nist.gov/developers/request-an-api-key) 後、既存の .env に追記する。下記は毎朝8時15分に最大5件をClaudeに送る設定例。
+
+```dotenv
+NVD_API_KEY=
+NVD_MAX_ANALYSES=5
+NVD_DAILY_JST=08:15
+```
+
+docker compose up -d --build で反映。初期状態では手動取得のみ。NVD_MAX_ANALYSES は0〜20。自動判定を有効にすると手動取得時もAPI料金が生じ得る。日次設定はJSTのHH:MM。サーバー停止中の取りこぼしは補完しない。
+
+- 直近24時間に公開されたものを新規、それ以前を更新と表示。Rejectedを除き、KEV掲載、CVSS基本値、更新日時の順に並べる。未評価も表示する。スコアはv4.0、3.1、3.0、2.0順で優先。
+- 一覧から案件を選び、未判定の場合は個別に判定できる。Claudeへ送るのはCVE概要・スコア・KEV掲載情報・出典など。NVDキーは送らない。
+- 直前の取得結果とCVE番号・更新日時が一致すれば判定を再利用。再起動で消える。2万件を超えた場合は取得失敗とし、前回一覧を保持する。
+
 ## Xモニター
 
 .env に X_BEARER_TOKEN（Xのアプリ用Bearer Token）と ANTHROPIC_API_KEY（Anthropic APIキー）を設定する。値はチャットやGitに貼り付けない。設定変更後は上記コマンドでコンテナを再作成する。シェルの既存環境変数が優先される。
