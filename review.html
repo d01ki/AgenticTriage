@@ -15,6 +15,11 @@ article{overflow-wrap:anywhere}#empty{margin:50px auto;text-align:center}blockqu
 @media(max-width:760px){main{grid-template-columns:1fr}form,section{padding:16px}.two{gap:9px}}
 </style>
 <header><strong>AgenticTriage</strong><small>ローカル環境　/　一次判定</small></header>
+<section style="margin-bottom:20px;overflow-wrap:anywhere">
+<footer><h2>X モニター</h2><button class="primary" id="scan" disabled>Xを取得してClaudeで判定</button></footer>
+<p id="config"></p><small id="query"></small>
+<p id="progress" role="status"></p><div id="posts"></div>
+</section>
 <main><form id="entry">
 <header><h2>脆弱性情報</h2><button type="button" id="demo">サンプル入力</button></header>
 <label>投稿・アドバイザリの本文<textarea name="summary" rows="7" required maxlength="20000" placeholder="Teamsの投稿やベンダーの発表文を1件貼り付け"></textarea></label>
@@ -55,10 +60,7 @@ form.onsubmit=async event=>{
  const response=await fetch('/api/triage',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input)});
  const row=await response.json();
  if(!response.ok)throw Error(typeof row.detail==='string'?row.detail:'入力内容と文字数を確認してください。');
- current={input,row};
- for(const k of ['priority','status','reason','check','quote'])el(k).textContent=row[k];
- el('quote').hidden=!row.quote;el('report').value=row.report;el('decision').selectedIndex=0;
- el('result').hidden=false;el('empty').hidden=true;
+ showRow(input,row);
  }catch(e){el('err').textContent=e.message}
  finally{controls.forEach(c=>c.disabled=false);el('submitBtn').textContent='一次判定する'}
 };
@@ -67,4 +69,51 @@ el('save').onclick=()=>{
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
  a.download='review.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 };
+function showRow(input,row){
+ current={input,row};
+ for(const k of ['priority','status','reason','check','quote'])el(k).textContent=row[k];
+ el('quote').hidden=!row.quote;el('report').value=row.report;el('decision').selectedIndex=0;
+ el('result').hidden=false;el('empty').hidden=true;
+}
+let previous='';
+async function refreshFeed(){
+ const r=await fetch('/api/feed');
+ if(!r.ok)throw Error('設定を確認してください');
+ const data=await r.json();
+ el('config').textContent='X '+(data.x?'設定済み':'未設定')+' ／ Claude '+(data.ai?'設定済み':'未設定')+' ／ 自動実行 '+(data.daily?data.daily+' JST':'オフ');
+ el('query').textContent='検索式　'+data.query+'　｜ 最新10件から最大'+data.limit+'件をAnthropicに送信';
+ el('scan').disabled=data.busy||!data.x||!data.ai;
+ el('progress').textContent=data.message;
+ const key=data.rows.map(r=>r.pid).join(',');
+ if(key===previous)return;
+ previous=key;el('posts').replaceChildren();
+ for(const row of data.rows){
+  const box=document.createElement('div'),btn=document.createElement('button'),desc=document.createElement('p');
+  btn.textContent=row.priority+'　'+row.id+'　'+row.status;
+  desc.textContent=row.created+'　'+row.summary.slice(0,150);
+  btn.onclick=()=>{
+   if(el('submitBtn').disabled)return;
+   if(current&&!confirm('現在のレビューを閉じます。未保存の内容は失われます。'))return;
+   form.reset();
+   const input={summary:row.summary,source:row.source};
+   for(const [k,v] of Object.entries(input))form.elements[k].value=v;
+   form.elements.use_ai.checked=true;showRow(input,row);
+   el('entry').scrollIntoView();
+  };
+  box.append(btn,desc);el('posts').append(box);
+ }
+}
+el('scan').onclick=async()=>{
+ el('scan').disabled=true;
+ try{
+ const r=await fetch('/api/feed',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+ if(!r.ok)throw Error((await r.json()).detail);
+ await refreshFeed();
+ }catch(e){el('progress').textContent=e.message}
+};
+async function poll(){
+ try{await refreshFeed()}catch(e){el('progress').textContent='接続または設定を確認してください。'}
+ setTimeout(poll,3000);
+}
+poll();
 </script></html>

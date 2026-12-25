@@ -7,9 +7,32 @@ from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+import asyncio
+from contextlib import asynccontextmanager
+from dotenv import load_dotenv
+import monitor
 import triage
 
-app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+load_dotenv(triage.ROOT / '.env', interpolate=False)
+feed = monitor.Feed()
+
+
+@asynccontextmanager
+async def lifespan(application):
+    async def schedule():
+        while True:
+            feed.tick(analyze_post)
+            await asyncio.sleep(15)
+    task = asyncio.create_task(schedule())
+    try:
+        yield
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+
+
+app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=['localhost', '127.0.0.1', 'testserver'])
 Flag = Literal['unknown', 'yes', 'no']
 
@@ -58,9 +81,33 @@ def home():
 @app.post('/api/triage')
 def classify(item: Advisory):
     row = item.evidence()
-    if item.use_ai and not all(os.getenv(k) for k in ['ANTHROPIC_API_KEY','ANTHROPIC_MODEL']):
-        raise HTTPException(409, 'ClaudeのAPIキーとモデルをサーバーで設定してください。')
+    if item.use_ai and not os.getenv('ANTHROPIC_API_KEY'):
+        raise HTTPException(409, 'ClaudeのAPIキーをサーバーで設定してください。')
     return triage.assess([row], triage.claude if item.use_ai else None)
+
+
+def analyze_post(text, source):
+    try:
+        return classify(Advisory(summary=text, source=source, use_ai=True))
+    except (HTTPException, ValueError):
+        return dict(summary=text, source=source, id='分割確認', product='', priority='要確認',
+                    status='未分析', reason='複数CVEまたは入力条件を確認してください。',
+                    check='本文を案件ごとに分けて再判定', quote='', report='')
+
+
+@app.get('/api/feed')
+def get_feed():
+    return feed.snapshot()
+
+
+@app.post('/api/feed')
+def start_feed():
+    config = monitor.settings()
+    if not config['x'] or not config['ai']:
+        raise HTTPException(409, 'XとClaudeのキーを設定し再起動してください。')
+    if not feed.start(analyze_post):
+        raise HTTPException(409, '処理中です。')
+    return {'started': True}
 
 
 if __name__ == '__main__':

@@ -9,3 +9,4 @@ private/
 output/
 *.log
 review*.json
+!.env.example
