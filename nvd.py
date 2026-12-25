@@ -6,6 +6,7 @@ import time
 from datetime import datetime, timedelta, timezone
 
 import httpx
+import triage
 
 from monitor import now
 
@@ -45,11 +46,12 @@ def recent():
                 continue
             desc = next((x['value'] for x in c['descriptions'] if x['lang']=='en'), '')
             metrics = c.get('metrics',{})
-            score, version = None, ''
+            score, version, vector = None, '', ''
             for field in ('cvssMetricV40','cvssMetricV31','cvssMetricV30','cvssMetricV2'):
                 values = metrics.get(field,[])
                 if values:
                     metric = next((v for v in values if v.get('type')=='Primary'),values[0])['cvssData']
+                    vector = metric.get('vectorString','')
                     score, version = metric.get('baseScore'), metric.get('version','')
                     if score is not None:
                         break
@@ -57,7 +59,7 @@ def recent():
             date = datetime.fromisoformat(published).replace(tzinfo=timezone.utc)
             kev = bool(c.get('cisaExploitAdd'))
             label = f'CVSS {version} 基本値 {score}' if score is not None else 'CVSS 未評価'
-            rows[cid] = dict(id=cid, modified=c['lastModified'], published=published,
+            rows[cid] = dict(id=cid, vector=vector, modified=c['lastModified'], published=published,
                 kind='新規' if date >= start else '更新', score=score, kev=kev,
                 summary=f"{cid}　{label}" + ('　CISA KEV掲載' if kev else '') + '\n' + desc,
                 source='https://nvd.nist.gov/vuln/detail/'+cid, label=label)
@@ -67,6 +69,16 @@ def recent():
         if not batch or offset >= 20000:
             raise ValueError('Incomplete NVD data')
     return sorted(rows.values(), key=lambda r:(r['kev'], r['score'] if r['score'] is not None else -1,r['modified']), reverse=True)
+
+
+def analyze_cve(row, use_ai=True):
+    evidence = dict(summary=row['summary'],source=row['source'],product='製品未指定',alias='',
+                    auth='unknown',usage='unknown',impact='unknown',exposed='unknown',
+                    exploited='yes' if row['kev'] else 'unknown')
+    evidence['id']=row['id']
+    level, reason = triage.nvd_policy(row)
+    evidence.update(rule_level=triage.LEVELS[level], rule_reason=reason)
+    return triage.assess([evidence],triage.claude if use_ai else None)
 
 
 class Feed:
@@ -92,10 +104,28 @@ class Feed:
         threading.Thread(target=self.run,args=(analyze,),daemon=True).start()
         return True
 
-    def snapshot(self, page):
+    def snapshot(self, page, q='', priority='', ai='', kind=''):
         with self.lock:
+            counts = dict.fromkeys(triage.LEVELS, 0)
+            states = dict.fromkeys(['成功','失敗','未実行'],0)
+            matches = []
+            error = ''
+            for row in self.rows:
+                result = row['result']
+                label = result['priority']
+                state = result.get('ai_state','未実行')
+                counts[label] += 1
+                states[state] += 1
+                if state=='失敗' and not error:
+                    error = result['status']
+                if ((not priority or label==priority) and (not ai or state==ai)
+                        and (not kind or row['kind']==kind)
+                        and (not q or q.lower() in row['id'].lower() or q.lower() in row['summary'].lower())):
+                    matches.append(row)
+            matches.sort(key=lambda r: -triage.LEVELS.index(r['result']['priority']))
             return dict(**settings(),busy=self.busy,message=self.message,revision=self.revision,
-                        total=len(self.rows),rows=self.rows[page*25:page*25+25])
+                        counts=counts,states=states,error=error,total=len(matches),
+                        rows=matches[page*25:page*25+25])
 
     def run(self, analyze):
         message='NVD取得失敗。直前の一覧を保持しています。'
@@ -103,17 +133,19 @@ class Feed:
             config=settings()
             limit=config['limit'] if config['ai'] else 0
             rows=recent()
-            prior={(r['id'],r['modified']):r['result'] for r in self.rows if r.get('result')}
+            rows.sort(key=lambda r: -triage.nvd_policy(r)[0])
+            prior={(r['id'],r['modified']):r['result'] for r in self.rows
+                   if r['result'].get('ai_state','成功')=='成功'}
             count=0
             for row in rows:
-                row['result']=prior.get((row['id'],row['modified']))
+                row['result']=prior.get((row['id'],row['modified'])) or analyze_cve(row,False)
             with self.lock:
                 self.rows=rows
                 self.revision+=1
             for row in rows:
                 if count>=limit:
                     break
-                if row['result']:
+                if row['result'].get('ai_state','成功')=='成功':
                     continue
                 self.message=f'{len(rows)}件取得 ／ Claude判定中 {count+1}件目'
                 result=analyze(row)
@@ -121,7 +153,9 @@ class Feed:
                     row['result']=result
                     self.revision+=1
                 count+=1
-            message=f'{now():%m/%d %H:%M} JST　{len(rows)}件 ／ 今回のAI処理 {count}件'
+                if result.get('status','').startswith(('Claude HTTP 400','Claude HTTP 401','Claude HTTP 403','Claude HTTP 429')):
+                    break
+            message=f'{now():%m/%d %H:%M} JST　{len(rows)}件 ／ 今回のAI試行 {count}件'
             if config['limit'] and not config['ai']:
                 message+='（Claudeキー未設定）'
         except httpx.HTTPStatusError as error:

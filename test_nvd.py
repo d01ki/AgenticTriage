@@ -30,7 +30,7 @@ class TestNVD(unittest.TestCase):
         self.assertEqual(get.call_args.kwargs['params']['startIndex'],1)
         self.assertEqual((a['score'],a['kind'],b['score'],b['kind']),(9.8,'更新',None,'新規'))
         with patch('triage.claude',side_effect=TimeoutError):
-            self.assertEqual(app.analyze_cve(a)['priority'],'緊急確認')
+            self.assertEqual(app.analyze_cve(a)['priority'],'優先')
 
     @patch('nvd.httpx.get')
     def test_optional(self,get,clock):

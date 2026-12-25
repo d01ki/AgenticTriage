@@ -113,16 +113,11 @@ def start_feed():
     return {'started': True}
 
 
-def analyze_cve(row):
-    evidence = Advisory(summary=row['summary'], source=row['source'],
-                        exploited='yes' if row['kev'] else 'unknown').model_dump(exclude={'use_ai'})
-    evidence['id']=row['id']
-    return triage.assess([evidence],triage.claude)
-
+analyze_cve = nvd.analyze_cve
 
 @app.get('/api/nvd')
-def nvd_status(page: int=0):
-    return nvd_feed.snapshot(max(0,page))
+def nvd_status(page: int=0, q: str='', priority: str='', ai: str='', kind: str=''):
+    return nvd_feed.snapshot(max(0,page),q,priority,ai,kind)
 
 
 @app.post('/api/nvd')

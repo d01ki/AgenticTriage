@@ -68,7 +68,7 @@ class Feed:
         message = '取得できませんでした。設定と通信環境を確認してください。'
         try:
             posts = recent()
-            count = 0
+            count = success = failed = 0
             for post in posts:
                 pid = post['id']
                 if not re.fullmatch('[0-9]+', pid) or not post['text'].strip():
@@ -84,9 +84,13 @@ class Feed:
                     if len(self.rows) > 100:
                         del self.rows[next(iter(self.rows))]
                 count += 1
+                success += result.get('ai_state') == '成功'
+                failed += result.get('ai_state') == '失敗'
+                if result.get('status','').startswith(('Claude HTTP 400','Claude HTTP 401','Claude HTTP 403','Claude HTTP 429')):
+                    break
                 if count >= settings()['limit']:
                     break
-            message = f'{now():%m/%d %H:%M} JST　取得 {len(posts)}件 ／ 新規処理 {count}件'
+            message = f'{now():%m/%d %H:%M} JST　取得 {len(posts)}件 ／ 新規処理 {count}件 ／ Claude成功 {success}件・失敗 {failed}件'
         except httpx.HTTPStatusError as error:
             code = error.response.status_code
             cause = {400:'検索式',401:'Bearer Token',402:'利用残高',403:'検索権限',429:'利用制限'}.get(code,'接続状況')

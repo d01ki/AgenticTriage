@@ -42,11 +42,11 @@ class Tests(unittest.TestCase):
 
     def test_no_downgrade(self):
         def model(rows):
-            return dict(level='静観候補',quote='認証不要',reason='例',check='例')
-        self.assertEqual(t.assess(self.a,model)['priority'],'緊急確認')
+            return dict(level='静観',quote='認証不要',reason='例',check='例')
+        self.assertEqual(t.assess(self.a,model)['priority'],'優先')
 
     def test_bad_quote(self):
-        r=t.assess(self.c,lambda _:dict(level='静観候補',quote='存在しない',reason='例',check='例'))
+        r=t.assess(self.c,lambda _:dict(level='静観',quote='存在しない',reason='例',check='例'))
         self.assertEqual(r['priority'],'要確認')
 
     def test_timeout(self):
