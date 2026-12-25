@@ -1,0 +1,31 @@
+<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>AgenticTriage | 判定レビュー</title>
+<style>
+body{max-width:850px;margin:auto;padding:4vw;background:#f1f5f7;color:#163345;font:16px/1.65 system-ui}
+article{background:white;border:1px solid #d9e4e9;border-radius:12px;padding:22px;margin:18px 0}
+header{font-weight:bold;font-size:18px}b{color:#007768;margin-right:1em}[data-level="緊急確認"] b{color:#b53929}
+button,input,textarea,select{padding:9px;border:1px solid #aec5ce;background:white;border-radius:6px;font:inherit;max-width:100%;box-sizing:border-box}
+textarea{width:100%;display:block;margin-bottom:12px}button{background:#16465b;color:white;cursor:pointer}
+small,details{color:#506876}details{margin-bottom:12px}summary{cursor:pointer}p{white-space:pre-wrap;overflow-wrap:anywhere}
+</style>
+<h1>AgenticTriage</h1>
+<p>レビュー内容はページを閉じると消えます。終了前に保存してください。</p>
+<select id="filter" aria-label="絞り込み"><option>全件</option><option>緊急確認</option><option>要確認</option><option>静観候補</option><option>未確認</option></select>
+<button id="save">全件のレビューをJSON保存</button> <span id="count"></span>
+<!--cases-->
+<script>
+const cards=[...document.querySelectorAll('article')], filter=document.querySelector('#filter');
+function refresh(){
+ const v=filter.value;
+ for(const c of cards)c.hidden=!(v==='全件'||c.dataset.level===v||c.querySelector('select').value===v);
+ document.querySelector('#count').textContent=cards.filter(c=>!c.hidden).length+' / '+cards.length+' 件';
+}
+document.addEventListener('change',refresh);refresh();
+document.querySelector('#save').onclick=()=>{
+ const data=cards.map(c=>({id:c.dataset.id,priority:c.dataset.level,review:c.querySelector('select').value,
+ reason:c.querySelector('input').value,report:c.querySelector('textarea').value}));
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
+ a.download='reviews.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+}
+</script></html>
