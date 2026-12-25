@@ -2,24 +2,32 @@
 
 X検索、Teamsの投稿やベンダーの発表文から一次判定と共有案を作るローカルWebアプリ。ファイルの準備は不要。
 
-## WSLで起動
+## Docker Compose で起動（WSL）
+
+Docker Compose v2 が使える環境で、リポジトリ直下から実行する。ホスト側のPythonや仮想環境は不要。
 
 ```bash
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements.txt
-python -m unittest -v
 cp -n .env.example .env
 chmod 600 .env
 nano .env
-python app.py
+docker compose up -d --build
 ```
 
-[レビュー画面](http://127.0.0.1:8765) で「サンプル入力」→「一次判定する」を選ぶ。架空の公開ゲートウェイの例では「緊急確認」となる。
+既存の .env は保持される。キー未設定でも手動のルール判定は利用可能。設定は起動時に環境変数として渡す。イメージに .env は含めない。ホストの 127.0.0.1:8765 のみに公開する。定時処理の重複を避けるため1プロセスで運用する。
+
+| 操作 | コマンド |
+|---|---|
+| 起動状態 | `docker compose ps` |
+| ログ | `docker compose logs -f triage` |
+| .env 変更の反映 | `docker compose up -d --force-recreate` |
+| コード更新の反映 | `docker compose up -d --build` |
+| 停止・削除 | `docker compose down` |
+
+起動後は [レビュー画面](http://127.0.0.1:8765) で「サンプル入力」→「一次判定する」を選ぶ。架空の公開ゲートウェイの例では「緊急確認」となる。
 
 ## Xモニター
 
-.env に X_BEARER_TOKEN（Xのアプリ用Bearer Token）と ANTHROPIC_API_KEY（Anthropic APIキー）を設定する。値はチャットやGitに貼り付けない。設定変更後は再起動する。シェルの既存環境変数が優先される。
+.env に X_BEARER_TOKEN（Xのアプリ用Bearer Token）と ANTHROPIC_API_KEY（Anthropic APIキー）を設定する。値はチャットやGitに貼り付けない。設定変更後は上記コマンドでコンテナを再作成する。シェルの既存環境変数が優先される。
 
 「Xを取得してClaudeで判定」で検索と分析を開始する。両サービスのAPI利用料が生じ得る。設定済み表示は値の有無だけを示す。結果のボタンで投稿と共有案を開く。原文の真偽やリンク先の内容は自動検証しない。
 

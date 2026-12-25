@@ -1,0 +1,11 @@
+**
+!Dockerfile
+!requirements.txt
+!app.py
+!monitor.py
+!triage.py
+!review.html
+!.claude/
+!.claude/skills/
+!.claude/skills/*/
+!.claude/skills/*/SKILL.md
