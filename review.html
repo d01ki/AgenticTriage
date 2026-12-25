@@ -44,12 +44,14 @@ td small{font-size:12px;display:block;margin-top:3px;overflow:hidden;text-overfl
 #xbox{margin:20px 0;overflow-wrap:anywhere}#xbox summary{font-weight:650;font-size:16px}
 #posts{max-height:320px;overflow:auto;margin:10px 0}main{scroll-margin:16px}
 @media(max-width:720px){.metrics{grid-template-columns:1fr 1fr;gap:8px}.metrics button{padding:10px}.metrics b{font-size:24px}nav{gap:4px}nav strong{width:100%}h1{font-size:21px}#board .tools input{flex-basis:100%}th,td{padding:10px 7px}.tools{gap:5px}}
+#scopes button[aria-pressed=true]{background:#16465b;color:white;border-color:#16465b}
 </style>
 <nav><strong>AgenticTriage</strong><button id="goX">X モニター</button><button id="goEntry">個別判定</button></nav>
 <div class="bar"><div><h1>脆弱性トリアージ</h1><p id="nmsg" role="status"></p></div><button class="primary" id="nscan" disabled>NVDを取得</button></div>
 <div class="metrics" id="metrics"></div>
 <div class="bar"><strong>NVD　直近24時間</strong><span id="stats"></span></div>
 <p id="nconfig"></p><div hidden id="warning"></div>
+<div class="tools" id="scopes" style="padding:8px 0 14px;gap:6px"></div>
 <section id="board">
 <div class="tools"><input id="search" type="search" aria-label="CVE・概要を検索" placeholder="CVE番号・製品名・概要を検索">
 <select id="kind" aria-label="更新種別"><option value="">新規・更新</option><option>新規</option><option>更新</option></select>
@@ -159,7 +161,7 @@ async function poll(){
  setTimeout(poll,3000);
 }
 poll();
-let pageNo=0,lastView='',requestNo=0,priority='',delay;
+let scope='',pageNo=0,lastView='',requestNo=0,priority='',delay;
 const levels=['静観','要確認','優先'];
 function node(tag,text,cls=''){
  const elem=document.createElement(tag);elem.textContent=text;elem.className=cls;return elem;
@@ -170,10 +172,14 @@ for(const [i,k] of ['','優先','要確認','静観'].entries()){
  b.append(dot,k||'全CVE',node('b','—'));b.dataset.key=k;
  b.onclick=()=>{priority=k;filterChanged()};el('metrics').append(b);
 }
+for(const k of ['','重点','標準','低関連','対象外確認済']){
+ const btn=node('button',k||'全範囲');btn.dataset.scope=k;
+ btn.onclick=()=>{scope=k;filterChanged()};el('scopes').append(btn);
+}
 function filterChanged(){pageNo=0;nrefresh()}
 el('search').oninput=()=>{clearTimeout(delay);delay=setTimeout(filterChanged,220)};
 el('kind').onchange=el('ai').onchange=filterChanged;
-el('resetFilters').onclick=()=>{priority=el('search').value=el('ai').value=el('kind').value='';filterChanged()};
+el('resetFilters').onclick=()=>{scope=priority=el('search').value=el('ai').value=el('kind').value='';filterChanged()};
 el('goX').onclick=()=>{el('xbox').open=true;el('xbox').scrollIntoView()};
 el('goEntry').onclick=()=>el('entry').scrollIntoView();
 function viewCase(row){
@@ -182,12 +188,14 @@ function viewCase(row){
  const input={summary:row.summary,source:row.source,exploited:row.kev?'yes':'unknown'};
  for(const [k,v] of Object.entries(input))form.elements[k].value=v;
  form.elements.use_ai.checked=false;
- showRow(input,row.result);el('entry').scrollIntoView();
+ showRow(input,row.result);
+ el('reason').textContent+='　'+row.scope+' ／ '+row.scope_reason+'　'+(row.products||[]).join(', ');
+ el('entry').scrollIntoView();
 }
 async function nrefresh(){
  const id=++requestNo;
  try{
- const params=new URLSearchParams({page:pageNo,q:el('search').value.trim(),kind:el('kind').value,ai:el('ai').value,priority});
+ const params=new URLSearchParams({page:pageNo,scope,q:el('search').value.trim(),kind:el('kind').value,ai:el('ai').value,priority});
  const data=await (await fetch('/api/nvd?'+params)).json();
  if(id!==requestNo)return;
  el('nscan').disabled=data.busy;
@@ -198,7 +206,11 @@ async function nrefresh(){
   b.querySelector('b').textContent=(b.dataset.key?data.counts[b.dataset.key]:total).toLocaleString();
   b.setAttribute('aria-pressed',b.dataset.key===priority);
  }
- el('stats').textContent='Claude　成功 '+data.states.成功+'　失敗 '+data.states.失敗+'　未実行 '+data.states.未実行;
+ for(const b of el('scopes').children){
+  const k=b.dataset.scope;b.setAttribute('aria-pressed',k===scope);
+  b.textContent=(k==='重点'?'金融重点':k||'全範囲')+' '+(k?data.scopes[k]:Object.values(data.scopes).reduce((a,b)=>a+b,0));
+ }
+ el('stats').textContent='全範囲のClaude　成功 '+data.states.成功+'　失敗 '+data.states.失敗+'　未実行 '+data.states.未実行;
  el('warning').hidden=!data.error;el('warning').textContent=data.error+'。失敗案件はルールで判定し、要確認以上にしています。';
  if(pageNo>0&&pageNo*25>=data.total){pageNo=0;return nrefresh()}
  const key=params.toString()+'-'+data.revision;
@@ -207,11 +219,14 @@ async function nrefresh(){
  el('range').textContent=data.total?((pageNo*25+1)+'–'+(pageNo*25+data.rows.length)+' / '+data.total+' 件'):'0 件';
  el('prev').disabled=!pageNo;el('next').disabled=(pageNo+1)*25>=data.total;
  el('nlist').replaceChildren();
- if(!data.rows.length){const td=node('td',total?'条件に一致するCVEはありません。':'NVDデータはありません。');td.colSpan=6;el('nlist').append(node('tr',''));el('nlist').firstChild.append(td)}
+ if(!data.rows.length){const td=node('td',Object.values(data.scopes).some(Boolean)?'条件に一致するCVEはありません。':'NVDデータはありません。');td.colSpan=6;el('nlist').append(node('tr',''));el('nlist').firstChild.append(td)}
  for(const row of data.rows){
   const r=row.result,tr=node('tr',''),cell=()=>tr.insertCell();
   cell().append(node('span',r.priority,'badge l'+levels.indexOf(r.priority)));
-  const cid=cell();cid.append(node('button',row.id));if(row.kev)cid.append(node('small','CISA KEV'));
+  const cid=cell();cid.append(node('button',row.id));const bucket=node('small',row.scope+(row.kev?' ・ KEV':''));
+  bucket.title=row.scope_reason;cid.append(bucket);
+  if(row.products?.length)cid.append(node('small',row.products[0].slice(0,32)));
+
   const score=cell();score.textContent=row.score??'—';score.title=row.label;
   const desc=cell();desc.className='reason';desc.textContent=r.reason;
   desc.append(node('small',row.summary.split('\n').slice(1).join(' ')));

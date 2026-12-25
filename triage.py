@@ -11,12 +11,53 @@ LEVELS = ['静観', '要確認', '優先']
 STEPS = ['collect-evidence', 'triage-case', 'verify-case', 'draft-report']
 
 
+def products(cve):
+    """Keep vulnerable CPE vendor/product pairs, excluding platform prerequisites."""
+    keys = set()
+    for config in cve.get('configurations', []):
+        for node in config.get('nodes', []):
+            for match in node.get('cpeMatch', []):
+                parts = match.get('criteria', '').split(':')
+                if match.get('vulnerable') and len(parts)>4 and all(
+                        re.fullmatch(r'[a-z0-9_.-]+', part, re.I) for part in parts[3:5]):
+                    keys.add(':'.join(parts[3:5]).lower())
+                elif match.get('vulnerable'):
+                    keys.add('unknown')
+    return sorted(keys)
+
+
+def finance_scope(row):
+    """Review order is independent of whether a customer actually uses a product."""
+    def configured(name):
+        return {p.strip().lower() for p in os.getenv(name,'').split(',') if p.strip()}
+    keys = set(row.get('products', []))
+    text = (row['summary']+' '+' '.join(keys)).lower().replace('_',' ')
+    if row['kev'] or re.search(r'actively exploited|exploited in the wild|known exploitation|実悪用あり',text):
+        return '重点','実悪用情報'
+    if keys & configured('FINANCE_WATCH'):
+        return '重点','監視製品と一致'
+    if re.search(r'\b(?:rce|remote code execution|execute arbitrary (?:code|commands?)|arbitrary (?:code|command) execution|authentication bypass|bypass authentication|command injection|pre.auth|unauthenticated)\b', text):
+        return '重点','認証前攻撃・コード実行などの兆候'
+    if re.search(r'\b(?:microsoft|windows|exchange server|sharepoint|entra id|active directory|vpn|firewall|fortinet|fortigate|netscaler|citrix|palo alto networks|f5 big.ip|identity provider|swift messaging|payment gateway|online banking|core banking|argo cd|argocd|kubernetes|openshift|3scale|cloud pak|jenkins|gitlab|vmware|weblogic|apache struts)\b',text):
+        return '重点','金融・認証・境界・業務基盤の関連語'
+    if keys and 'unknown' not in keys and keys <= configured('FINANCE_UNUSED'):
+        return '対象外確認済','全対象製品が未使用リストに一致'
+    if keys & configured('FINANCE_LOW'):
+        return '低関連','低関連リストと一致。利用有無は未確認'
+    if re.search(r'\b(?:home router|consumer router|residential gateway|smart toy|online ordering system|restaurant management system|student management system|school management system|gym management system|hospital management system|tastyigniter)\b',text):
+        return '低関連','家庭・特定業種向けの用途。委託先を含む利用有無は未確認'
+    return '標準','製品の利用状況は不明'
+
+
 def nvd_policy(row):
     if row['kev']:
         return 2, 'CISA KEV掲載。実悪用を踏まえ対象資産を優先確認。'
     text = row['summary'].lower()
     vector = set(row.get('vector','').split('/'))
     score = row['score']
+    scope, why = finance_scope(row)
+    if why == '実悪用情報':
+        return 2, '悪用に関する記載あり。原文と適用条件を優先確認。'
     if re.search(r'authentication bypass|bypass authentication|認証バイパス', text):
         return 2, '認証回避の記載あり。外部からの到達性を優先確認。'
     rce = re.search(r'remote code execution|\brce\b|execute arbitrary code|arbitrary command execution', text)
@@ -24,11 +65,17 @@ def nvd_policy(row):
         return 2, '認証不要のコード実行を示す記述または評価あり。'
     if {'AV:N','PR:N','UI:N'} <= vector and score is not None and score >= 9:
         return 2, 'ネットワーク経由・権限不要・操作不要で基本値9以上。'
+    if scope == '重点':
+        return 1, why+'。対象資産と適用条件を確認。'
+    if scope == '対象外確認済':
+        return 0, why+'。導入変更・悪用情報の追加で再評価。'
     if (score is not None and 0 < score < 4 and vector & {'AV:L','AV:P'}
             and not rce and not re.search(r'exploit|privilege escalation|remote|bypass', text)
             and row['summary'].partition('\n')[2].strip()
             and not vector & {'C:H','I:H','A:H','VC:H','VI:H','VA:H','SC:H','SI:H','SA:H'}):
         return 0, '低スコアかつローカル・物理アクセスが必要。悪用情報の更新時に再評価。'
+    if scope == '低関連':
+        return 1, why+'。'
     return 1, '攻撃条件・対象バージョン・顧客環境との照合が必要。'
 
 

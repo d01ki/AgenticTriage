@@ -59,7 +59,7 @@ def recent():
             date = datetime.fromisoformat(published).replace(tzinfo=timezone.utc)
             kev = bool(c.get('cisaExploitAdd'))
             label = f'CVSS {version} 基本値 {score}' if score is not None else 'CVSS 未評価'
-            rows[cid] = dict(id=cid, vector=vector, modified=c['lastModified'], published=published,
+            rows[cid] = dict(id=cid, products=triage.products(c), vector=vector, modified=c['lastModified'], published=published,
                 kind='新規' if date >= start else '更新', score=score, kev=kev,
                 summary=f"{cid}　{label}" + ('　CISA KEV掲載' if kev else '') + '\n' + desc,
                 source='https://nvd.nist.gov/vuln/detail/'+cid, label=label)
@@ -104,27 +104,31 @@ class Feed:
         threading.Thread(target=self.run,args=(analyze,),daemon=True).start()
         return True
 
-    def snapshot(self, page, q='', priority='', ai='', kind=''):
+    def snapshot(self, page, q='', priority='', ai='', kind='', scope=''):
         with self.lock:
             counts = dict.fromkeys(triage.LEVELS, 0)
             states = dict.fromkeys(['成功','失敗','未実行'],0)
             matches = []
+            scopes = dict.fromkeys(['重点','標準','低関連','対象外確認済'],0)
             error = ''
             for row in self.rows:
                 result = row['result']
                 label = result['priority']
                 state = result.get('ai_state','未実行')
-                counts[label] += 1
+                bucket = '重点' if label=='優先' or state=='失敗' else row['scope']
+                scopes[bucket]+=1
+                if not scope or bucket==scope:
+                    counts[label] += 1
                 states[state] += 1
                 if state=='失敗' and not error:
                     error = result['status']
-                if ((not priority or label==priority) and (not ai or state==ai)
+                if ((not scope or bucket==scope) and (not priority or label==priority) and (not ai or state==ai)
                         and (not kind or row['kind']==kind)
-                        and (not q or q.lower() in row['id'].lower() or q.lower() in row['summary'].lower())):
-                    matches.append(row)
+                        and (not q or q.lower() in row['id'].lower() or q.lower() in row['summary'].lower() or q.lower() in ' '.join(row.get('products',[])))):
+                    matches.append(dict(row,scope=bucket))
             matches.sort(key=lambda r: -triage.LEVELS.index(r['result']['priority']))
             return dict(**settings(),busy=self.busy,message=self.message,revision=self.revision,
-                        counts=counts,states=states,error=error,total=len(matches),
+                        scopes=scopes,counts=counts,states=states,error=error,total=len(matches),
                         rows=matches[page*25:page*25+25])
 
     def run(self, analyze):
@@ -133,7 +137,10 @@ class Feed:
             config=settings()
             limit=config['limit'] if config['ai'] else 0
             rows=recent()
-            rows.sort(key=lambda r: -triage.nvd_policy(r)[0])
+            order = ['重点','標準','低関連','対象外確認済']
+            for row in rows:
+                row['scope'],row['scope_reason']=triage.finance_scope(row)
+            rows.sort(key=lambda r: (-triage.nvd_policy(r)[0],order.index(r['scope'])))
             prior={(r['id'],r['modified']):r['result'] for r in self.rows
                    if r['result'].get('ai_state','成功')=='成功'}
             count=0

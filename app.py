@@ -116,8 +116,8 @@ def start_feed():
 analyze_cve = nvd.analyze_cve
 
 @app.get('/api/nvd')
-def nvd_status(page: int=0, q: str='', priority: str='', ai: str='', kind: str=''):
-    return nvd_feed.snapshot(max(0,page),q,priority,ai,kind)
+def nvd_status(page: int=0, q: str='', priority: str='', ai: str='', kind: str='', scope: str=''):
+    return nvd_feed.snapshot(max(0,page),q,priority,ai,kind,scope)
 
 
 @app.post('/api/nvd')
