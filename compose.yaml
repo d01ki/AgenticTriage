@@ -1,0 +1,30 @@
+services:
+  triage:
+    build: .
+    ports:
+      - "127.0.0.1:8765:8765"
+    environment:
+      FINANCE_WATCH: "${FINANCE_WATCH:-}"
+      FINANCE_LOW: "${FINANCE_LOW:-}"
+      FINANCE_UNUSED: "${FINANCE_UNUSED:-}"
+      NVD_API_KEY: "${NVD_API_KEY:-}"
+      NVD_MAX_ANALYSES: "${NVD_MAX_ANALYSES:-0}"
+      NVD_DAILY_JST: "${NVD_DAILY_JST:-}"
+      X_BEARER_TOKEN: "${X_BEARER_TOKEN:-}"
+      ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY:-}"
+      ANTHROPIC_MODEL: "${ANTHROPIC_MODEL:-}"
+      X_QUERY: "${X_QUERY:-}"
+      X_MAX_ANALYSES: "${X_MAX_ANALYSES:-5}"
+      X_DAILY_JST: "${X_DAILY_JST:-}"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8765/api/feed', timeout=3).close()"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s

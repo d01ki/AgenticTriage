@@ -1,0 +1,12 @@
+.env*
+.venv/
+__pycache__/
+*.db*
+*.xlsx
+*.csv
+!examples/demo.csv
+private/
+output/
+*.log
+review*.json
+!.env.example

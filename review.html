@@ -1,0 +1,250 @@
+<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AgenticTriage | 一次判定</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;padding:28px 4vw;max-width:1200px;background:#f4f6f8;color:#182d40;font:15px/1.65 system-ui}
+header,footer{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{border-bottom:1px solid #d6dee5;margin-bottom:28px;padding-bottom:16px;font-size:21px;letter-spacing:-.5px}
+main,.two{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+section,form{min-width:0;background:white;border:1px solid #dae1e7;border-radius:14px;padding:24px}
+h2{margin:0;font-size:19px}small,p{color:#536779;font-size:14px}label{display:block;margin:12px 0 4px;font-weight:500}
+button,input,textarea,select{font:inherit;border-radius:7px;padding:9px;border:1px solid #bccbd5;background:white;color:inherit}
+input:not([type=checkbox]),textarea,select{width:100%;display:block;margin-top:5px}textarea{resize:vertical}
+button,summary{cursor:pointer;color:#07695d}button.primary{background:#07695d;color:white;border:0;padding:11px 22px}button:disabled{opacity:.55}
+details{border-block:1px solid #e6ebef;margin:18px 0;padding:12px 0}#err{color:#9e3527}#priority{color:#95430b}
+article{overflow-wrap:anywhere}#empty{margin:50px auto;text-align:center}blockquote{border-left:3px solid #b5c4cc;padding-left:15px;margin:12px 0}
+@media(max-width:760px){main{grid-template-columns:1fr}form,section{padding:16px}.two{gap:9px}}
+</style>
+<style>
+body{max-width:1460px;padding:0 4vw 50px;background:#f5f7fa;font:14px/1.55 system-ui;color:#192c40}
+nav,.bar,.tools,.metrics{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+nav{padding:18px 0;border-bottom:1px solid #dee4ea;margin-bottom:26px}
+nav strong{font-size:19px;margin-right:auto;letter-spacing:-.6px}
+nav button{background:transparent;border:none;font-weight:600;color:#46586d}
+nav strong:before{content:"";display:inline-block;width:16px;height:16px;background:#08776b;transform:rotate(45deg);border-radius:4px;margin:0 12px 0 4px}
+h1{font-size:25px;letter-spacing:-.7px;margin:0}.bar{justify-content:space-between}
+button.primary{background:#05695e}button:hover:not(:disabled){background:#eaf2f2;color:#074a47}
+.metrics{display:grid;grid-template-columns:repeat(4,1fr);margin:19px 0}
+.metrics button{text-align:left;padding:14px 19px;border:1px solid #dce3eb;border-radius:12px;font-weight:600;color:#536274}
+.metrics button[aria-pressed=true]{border-color:#08776b;box-shadow:inset 0 0 0 1px #08776b}
+.metrics b{display:block;font-size:30px;line-height:1.3;font-variant-numeric:tabular-nums;color:#182f42}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:currentColor;margin-right:7px}
+#board{padding:0;overflow:hidden;margin:14px 0 24px}
+.tools{padding:16px}#board .tools input,#board .tools select{width:auto;margin:0;padding:8px 12px;font-size:14px}
+#board .tools input{flex:1;min-width:150px}.scroll{overflow:auto;max-height:65vh}
+table{border-collapse:separate;border-spacing:0;width:100%;text-align:left;font-size:14px}
+th,td{padding:12px 14px;border-bottom:1px solid #e8edf2;white-space:nowrap}
+th{position:sticky;top:0;z-index:1;background:#f2f5f8;color:#52667a;font-size:13px}
+td.reason{min-width:250px;max-width:430px;white-space:normal}tr:hover td{background:#f4faf9;cursor:pointer}
+td button{border:none;padding:0;font-weight:600;background:none;color:#096860;font-variant-numeric:tabular-nums}
+td small{font-size:12px;display:block;margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.badge{display:inline-block;padding:4px 10px;border-radius:6px;font-weight:600;font-size:13px}
+.l0{color:#16634c;background:#e0f5ec}.l1{color:#8b5006;background:#fff2d7}.l2{color:#ad323b;background:#ffe6e6}
+#warning{background:#fff0e9;color:#913d23;padding:10px 15px;border-radius:9px;margin:10px 0}
+#npages{padding:12px 16px}#nmsg{margin:4px 0}#nconfig{margin:6px 0}
+#xbox{margin:20px 0;overflow-wrap:anywhere}#xbox summary{font-weight:650;font-size:16px}
+#posts{max-height:320px;overflow:auto;margin:10px 0}main{scroll-margin:16px}
+@media(max-width:720px){.metrics{grid-template-columns:1fr 1fr;gap:8px}.metrics button{padding:10px}.metrics b{font-size:24px}nav{gap:4px}nav strong{width:100%}h1{font-size:21px}#board .tools input{flex-basis:100%}th,td{padding:10px 7px}.tools{gap:5px}}
+#scopes button[aria-pressed=true]{background:#16465b;color:white;border-color:#16465b}
+</style>
+<nav><strong>AgenticTriage</strong><button id="goX">X モニター</button><button id="goEntry">個別判定</button></nav>
+<div class="bar"><div><h1>脆弱性トリアージ</h1><p id="nmsg" role="status"></p></div><button class="primary" id="nscan" disabled>NVDを取得</button></div>
+<div class="metrics" id="metrics"></div>
+<div class="bar"><strong>NVD　直近24時間</strong><span id="stats"></span></div>
+<p id="nconfig"></p><div hidden id="warning"></div>
+<div class="tools" id="scopes" style="padding:8px 0 14px;gap:6px"></div>
+<section id="board">
+<div class="tools"><input id="search" type="search" aria-label="CVE・概要を検索" placeholder="CVE番号・製品名・概要を検索">
+<select id="kind" aria-label="更新種別"><option value="">新規・更新</option><option>新規</option><option>更新</option></select>
+<select id="ai" aria-label="Claudeの状態"><option value="">AI すべて</option><option>成功</option><option>失敗</option><option>未実行</option></select>
+<button id="resetFilters">リセット</button></div>
+<div class="scroll"><table><thead><tr><th>一次判定</th><th>CVE番号</th><th>CVSS</th><th>判定理由・概要</th><th>Claude</th><th>種別</th></tr></thead><tbody id="nlist"></tbody></table></div>
+<footer id="npages"><small id="range"></small><div><button id="prev">前へ</button> <button id="next">次へ</button></div></footer></section>
+<small>This product uses data from the NVD API but is not endorsed or certified by the NVD.</small>
+<details id="xbox"><summary>X モニター</summary><section style="margin-bottom:20px;overflow-wrap:anywhere">
+<footer><h2>X モニター</h2><button class="primary" id="scan" disabled>Xを取得してClaudeで判定</button></footer>
+<p id="config"></p><small id="query"></small>
+<p id="progress" role="status"></p><div id="posts"></div>
+</section>
+</details><main><form id="entry">
+<header><h2>脆弱性情報</h2><button type="button" id="demo">サンプル入力</button></header>
+<label>投稿・アドバイザリの本文<textarea name="summary" rows="7" required maxlength="20000" placeholder="Teamsの投稿やベンダーの発表文を1件貼り付け"></textarea></label>
+<div class="two"><label>製品名<input name="product" placeholder="任意"></label><label>出典<input name="source" placeholder="URLまたは資料名"></label></div>
+<details><summary>確認済みの条件を追加</summary><div class="two" id="facts">
+<label>通称<input name="alias"></label><label>影響<select name="impact"><option value="unknown">不明</option><option value="rce">RCE</option><option value="bypass">認証バイパス</option><option value="dos">DoS</option><option value="other">その他</option></select></label></div></details>
+<label><input type="checkbox" name="use_ai"> Claudeで本文を分析する</label>
+<small>オンの場合のみ入力内容をAnthropicに送信します。オフの場合は確認済みの条件だけで判定します。</small>
+<p id="err" role="alert"></p><footer><button class="primary" id="submitBtn">一次判定する</button><button type="reset">クリア</button></footer></form>
+<section><h2>判定レビュー</h2><p id="empty">判定後に理由と編集可能な共有案が表示されます。</p>
+<article hidden id="result"><h2 id="priority"></h2><small id="status"></small><p id="reason"></p><blockquote id="quote"></blockquote>
+<strong>確認事項</strong><p id="check"></p><label>共有案<textarea id="report" rows="8"></textarea></label>
+<footer><select id="decision" aria-label="レビュー結果"><option>未確認</option><option>承認</option><option>再調査</option><option>修正済み</option></select>
+<button id="save">JSONで保存</button><small>再読み込みで内容は消えます。</small></footer></article></section></main>
+<script>
+const el=id=>document.getElementById(id),form=el('entry');
+let current=null;
+for(const [key,label] of Object.entries({auth:'認証が必要',exposed:'外部公開',exploited:'実悪用あり',usage:'顧客で利用'})){
+ const node=document.createElement('label'),select=document.createElement('select');
+ node.textContent=label;select.name=key;
+ for(const [v,t] of [['unknown','不明'],['yes','はい'],['no','いいえ']])select.add(new Option(t,v));
+ node.append(select);el('facts').append(node);
+}
+function clearResult(){current=null;el('result').hidden=true;el('empty').hidden=false;el('err').textContent=''}
+form.onreset=form.oninput=clearResult;
+el('demo').onclick=()=>{
+ form.reset();
+ const example={product:'Example Gateway',source:'架空の公告 A',summary:'インターネットに公開された対象機器で、認証なしに任意のコードを実行できる。実悪用の有無は調査中。',auth:'no',exposed:'yes',impact:'rce'};
+ for(const [k,v] of Object.entries(example))form.elements[k].value=v;
+ form.querySelector('details').open=true;
+};
+form.onsubmit=async event=>{
+ event.preventDefault();clearResult();
+ const input=Object.fromEntries(new FormData(form));input.use_ai=form.elements.use_ai.checked;
+ const controls=Array.from(form.elements);controls.forEach(c=>c.disabled=true);
+ el('submitBtn').textContent='判定中…';
+ try{
+ const response=await fetch('/api/triage',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input)});
+ const row=await response.json();
+ if(!response.ok)throw Error(typeof row.detail==='string'?row.detail:'入力内容と文字数を確認してください。');
+ showRow(input,row);
+ }catch(e){el('err').textContent=e.message}
+ finally{controls.forEach(c=>c.disabled=false);el('submitBtn').textContent='一次判定する'}
+};
+el('save').onclick=()=>{
+ const data={...current,review:el('decision').value,report:el('report').value};
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
+ a.download='review.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+};
+function showRow(input,row){
+ current={input,row};
+ for(const k of ['priority','status','reason','check','quote'])el(k).textContent=row[k];
+ el('quote').hidden=!row.quote;el('report').value=row.report;el('decision').selectedIndex=0;
+ el('result').hidden=false;el('empty').hidden=true;
+}
+let previous='';
+async function refreshFeed(){
+ const r=await fetch('/api/feed');
+ if(!r.ok)throw Error('設定を確認してください');
+ const data=await r.json();
+ el('config').textContent='X '+(data.x?'設定済み':'未設定')+' ／ Claude '+(data.ai?'設定済み':'未設定')+' ／ 自動実行 '+(data.daily?data.daily+' JST':'オフ');
+ el('query').textContent='検索式　'+data.query+'　｜ 最新10件から最大'+data.limit+'件をAnthropicに送信';
+ el('scan').disabled=data.busy||!data.x||!data.ai;
+ el('progress').textContent=data.message;
+ const key=data.rows.map(r=>r.pid).join(',');
+ if(key===previous)return;
+ previous=key;el('posts').replaceChildren();
+ for(const row of data.rows){
+  const box=document.createElement('div'),btn=document.createElement('button'),desc=document.createElement('p');
+  btn.textContent=row.priority+'　'+row.id+'　'+row.status;
+  desc.textContent=row.created+'　'+row.summary.slice(0,150);
+  btn.onclick=()=>{
+   if(el('submitBtn').disabled)return;
+   if(current&&!confirm('現在のレビューを閉じます。未保存の内容は失われます。'))return;
+   form.reset();
+   const input={summary:row.summary,source:row.source};
+   for(const [k,v] of Object.entries(input))form.elements[k].value=v;
+   form.elements.use_ai.checked=true;showRow(input,row);
+   el('entry').scrollIntoView();
+  };
+  box.append(btn,desc);el('posts').append(box);
+ }
+}
+el('scan').onclick=async()=>{
+ el('scan').disabled=true;
+ try{
+ const r=await fetch('/api/feed',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+ if(!r.ok)throw Error((await r.json()).detail);
+ await refreshFeed();
+ }catch(e){el('progress').textContent=e.message}
+};
+async function poll(){
+ try{await refreshFeed()}catch(e){el('progress').textContent='接続または設定を確認してください。'}
+ setTimeout(poll,3000);
+}
+poll();
+let scope='',pageNo=0,lastView='',requestNo=0,priority='',delay;
+const levels=['静観','要確認','優先'];
+function node(tag,text,cls=''){
+ const elem=document.createElement(tag);elem.textContent=text;elem.className=cls;return elem;
+}
+for(const [i,k] of ['','優先','要確認','静観'].entries()){
+ const b=node('button',''),dot=node('span','','dot');
+ dot.style.color=['#45617e','#c9444a','#e7a336','#289579'][i];
+ b.append(dot,k||'全CVE',node('b','—'));b.dataset.key=k;
+ b.onclick=()=>{priority=k;filterChanged()};el('metrics').append(b);
+}
+for(const k of ['','重点','標準','低関連','対象外確認済']){
+ const btn=node('button',k||'全範囲');btn.dataset.scope=k;
+ btn.onclick=()=>{scope=k;filterChanged()};el('scopes').append(btn);
+}
+function filterChanged(){pageNo=0;nrefresh()}
+el('search').oninput=()=>{clearTimeout(delay);delay=setTimeout(filterChanged,220)};
+el('kind').onchange=el('ai').onchange=filterChanged;
+el('resetFilters').onclick=()=>{scope=priority=el('search').value=el('ai').value=el('kind').value='';filterChanged()};
+el('goX').onclick=()=>{el('xbox').open=true;el('xbox').scrollIntoView()};
+el('goEntry').onclick=()=>el('entry').scrollIntoView();
+function viewCase(row){
+ if(el('submitBtn').disabled||(current&&!confirm('未保存のレビューが消えます。続けますか？')))return;
+ form.reset();
+ const input={summary:row.summary,source:row.source,exploited:row.kev?'yes':'unknown'};
+ for(const [k,v] of Object.entries(input))form.elements[k].value=v;
+ form.elements.use_ai.checked=false;
+ showRow(input,row.result);
+ el('reason').textContent+='　'+row.scope+' ／ '+row.scope_reason+'　'+(row.products||[]).join(', ');
+ el('entry').scrollIntoView();
+}
+async function nrefresh(){
+ const id=++requestNo;
+ try{
+ const params=new URLSearchParams({page:pageNo,scope,q:el('search').value.trim(),kind:el('kind').value,ai:el('ai').value,priority});
+ const data=await (await fetch('/api/nvd?'+params)).json();
+ if(id!==requestNo)return;
+ el('nscan').disabled=data.busy;
+ el('nconfig').textContent=(data.key?'NVDキー設定済み':'キーなし')+' ／ 自動実行 '+(data.daily?data.daily+' JST':'オフ')+' ／ 全件ルール判定 ＋ '+(data.limit&&data.ai?'Claude 最大'+data.limit+'件／回':'AI自動判定オフ');
+ el('nmsg').textContent=data.message||'NVDを取得すると最新の案件が表示されます。';
+ const total=Object.values(data.counts).reduce((a,b)=>a+b,0);
+ for(const b of el('metrics').children){
+  b.querySelector('b').textContent=(b.dataset.key?data.counts[b.dataset.key]:total).toLocaleString();
+  b.setAttribute('aria-pressed',b.dataset.key===priority);
+ }
+ for(const b of el('scopes').children){
+  const k=b.dataset.scope;b.setAttribute('aria-pressed',k===scope);
+  b.textContent=(k==='重点'?'金融重点':k||'全範囲')+' '+(k?data.scopes[k]:Object.values(data.scopes).reduce((a,b)=>a+b,0));
+ }
+ el('stats').textContent='全範囲のClaude　成功 '+data.states.成功+'　失敗 '+data.states.失敗+'　未実行 '+data.states.未実行;
+ el('warning').hidden=!data.error;el('warning').textContent=data.error+'。失敗案件はルールで判定し、要確認以上にしています。';
+ if(pageNo>0&&pageNo*25>=data.total){pageNo=0;return nrefresh()}
+ const key=params.toString()+'-'+data.revision;
+ if(key===lastView)return;
+ lastView=key;
+ el('range').textContent=data.total?((pageNo*25+1)+'–'+(pageNo*25+data.rows.length)+' / '+data.total+' 件'):'0 件';
+ el('prev').disabled=!pageNo;el('next').disabled=(pageNo+1)*25>=data.total;
+ el('nlist').replaceChildren();
+ if(!data.rows.length){const td=node('td',Object.values(data.scopes).some(Boolean)?'条件に一致するCVEはありません。':'NVDデータはありません。');td.colSpan=6;el('nlist').append(node('tr',''));el('nlist').firstChild.append(td)}
+ for(const row of data.rows){
+  const r=row.result,tr=node('tr',''),cell=()=>tr.insertCell();
+  cell().append(node('span',r.priority,'badge l'+levels.indexOf(r.priority)));
+  const cid=cell();cid.append(node('button',row.id));const bucket=node('small',row.scope+(row.kev?' ・ KEV':''));
+  bucket.title=row.scope_reason;cid.append(bucket);
+  if(row.products?.length)cid.append(node('small',row.products[0].slice(0,32)));
+
+  const score=cell();score.textContent=row.score??'—';score.title=row.label;
+  const desc=cell();desc.className='reason';desc.textContent=r.reason;
+  desc.append(node('small',row.summary.split('\n').slice(1).join(' ')));
+  const state=cell();state.textContent=r.ai_state;state.title=r.status;
+  if(r.ai_state==='失敗')state.style.color='#b43337';
+  cell().textContent=row.kind;tr.onclick=()=>viewCase(row);el('nlist').append(tr);
+ }
+ }catch{el('nmsg').textContent='NVDの状態を取得できません。'}
+}
+el('prev').onclick=()=>{pageNo--;nrefresh()};
+el('next').onclick=()=>{pageNo++;nrefresh()};
+el('nscan').onclick=async()=>{
+ el('nscan').disabled=true;
+ try{
+ const r=await fetch('/api/nvd',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+ if(!r.ok)throw Error();
+ pageNo=0;await nrefresh();
+ }catch{el('nmsg').textContent='NVD取得を開始できませんでした。'}
+};
+nrefresh();setInterval(nrefresh,4000);
+</script></html>
