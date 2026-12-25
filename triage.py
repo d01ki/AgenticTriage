@@ -1,66 +1,12 @@
-"""Single-tenant batch triage. No outbound access unless explicitly enabled."""
-import argparse
-import csv
+"""Triage one advisory using normalized evidence."""
 import json
 import os
 from pathlib import Path
-import sys
 import urllib.request
-from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parent
 LEVELS = ['静観候補', '要確認', '緊急確認']
 STEPS = ['collect-evidence', 'triage-case', 'verify-case', 'draft-report']
-FIELDS = 'id product summary source'.split()
-
-
-def load_rows(path):
-    if path.suffix.lower() == '.xlsx':
-        import defusedxml
-        import openpyxl
-        with ZipFile(path) as archive:
-            if sum(x.file_size for x in archive.infolist()) > 50000000:
-                raise ValueError('Excel展開サイズ超過')
-        book = openpyxl.load_workbook(path, read_only=True, data_only=True)
-        try:
-            sheet = book.active
-            if (sheet.max_row or 0) > 10001 or (sheet.max_column or 0) > 100:
-                raise ValueError('シートが大きすぎます')
-            rows = list(sheet.values)
-        finally:
-            book.close()
-    elif path.suffix.lower() == '.csv':
-        with path.open(encoding='utf-8-sig', newline='') as f:
-            rows = list(csv.reader(f))
-    else:
-        raise ValueError('CSV/XLSXのみ対応')
-    if not rows:
-        raise ValueError('入力なし')
-    keys = [str(k or '').strip().lower() for k in rows[0]]
-    if len(set(keys)) != len(keys) or not set(FIELDS) <= set(keys):
-        raise ValueError('列名の重複または必須列不足')
-    groups = {}
-    for n, values in enumerate(rows[1:], 2):
-        if not any(values):
-            continue
-        if len(values) != len(keys):
-            raise ValueError(f'{n}行目の列数が不正')
-        row = {k: str(v if v is not None else '').strip() for k,v in zip(keys, values)}
-        if not all(row[k] for k in FIELDS):
-            raise ValueError(f'{n}行目の必須項目が空欄')
-        item = {k:row[k] for k in FIELDS}
-        item['id'] = item['id'].upper()
-        item['alias'] = row.get('alias','')
-        for k in ('impact','auth','exposed','exploited','usage'):
-            val = row.get(k,'').lower() or 'unknown'
-            valid = ['rce','bypass','dos','other'] if k=='impact' else ['yes','no']
-            if val not in valid + ['unknown']:
-                raise ValueError(f'{n}行目の{k}が不正')
-            item[k] = val
-        groups.setdefault(item['id'], []).append(item)
-    if not groups:
-        raise ValueError('案件なし')
-    return groups
 
 
 def policy(items):
@@ -122,29 +68,3 @@ def assess(items, model=None):
                 check=check,quote=quote,source=join('source'),summary=join('summary'),report=report)
 
 
-def run(path, model=None):
-    groups = load_rows(path)
-    return sorted([assess(items,model) for items in groups.values()],
-                  key=lambda r: -LEVELS.index(r['priority']))
-
-
-if __name__ == '__main__':
-    p = argparse.ArgumentParser()
-    p.add_argument('input',type=Path)
-    p.add_argument('--claude', action='store_true',help='対象列の内容をAnthropicに送信する')
-    p.add_argument('-o',type=Path,required=True)
-    args = p.parse_args()
-    if args.claude and not all(os.getenv(k) for k in ['ANTHROPIC_API_KEY','ANTHROPIC_MODEL']):
-        p.error('ANTHROPIC_API_KEY と ANTHROPIC_MODEL が必要')
-    if args.o.exists() or args.o.suffix != '.csv':
-        p.error('未使用の.csv出力先を指定')
-    results = run(args.input,claude if args.claude else None)
-    args.o.parent.mkdir(parents=True,exist_ok=True)
-    with args.o.open('x',encoding='utf-8-sig',newline='') as f:
-        out = csv.writer(f)
-        out.writerow(results[0])
-        for row in results:
-            out.writerow(["'"+s if s.lstrip().startswith(('=','+','-','@')) else s for s in row.values()])
-    failed = sum(r['status'].startswith('要再確認') for r in results)
-    print(f'{len(results)}件 / AI処理失敗 {failed}件')
-    sys.exit(2 if failed else 0)

@@ -1,21 +1,38 @@
-import csv
 import unittest
 from unittest.mock import patch
-from tempfile import TemporaryDirectory
-from pathlib import Path
-from openpyxl import Workbook
+from fastapi.testclient import TestClient
+from app import Advisory, app
 import triage as t
-import review
 
-SAMPLE = t.ROOT/'examples/demo.csv'
+client = TestClient(app)
 
 
 class Tests(unittest.TestCase):
     def setUp(self):
-        self.a,self.b,self.c = t.load_rows(SAMPLE).values()
+        self.a = [Advisory(summary="認証不要", impact="rce", auth="no", exposed="yes").evidence()]
+        self.b = [Advisory(summary="管理画面").evidence()]
+        self.c = [Advisory(summary="台帳で確認",usage="no",exposed="no",exploited="no",impact="dos").evidence()]
 
-    def test_demo(self):
-        self.assertEqual([r['priority'] for r in t.run(SAMPLE)],t.LEVELS[::-1])
+    def test_cve(self):
+        with patch('triage.claude') as model:
+            response = client.post('/api/triage',json={'summary':'脆弱性CVE-2026-12345の発表'})
+            self.assertEqual(response.json()['id'],'CVE-2026-12345')
+            self.assertEqual(response.json()['priority'],'要確認')
+            model.assert_not_called()
+
+    def test_missing(self):
+        for msg in ['   ', 'CVE-2026-1234 CVE-2026-1235']:
+            self.assertEqual(client.post('/api/triage',json={'summary':msg}).status_code,422)
+
+    def test_no_key(self):
+        with patch.dict('os.environ',{},clear=True):
+            self.assertEqual(client.post('/api/triage',json={'summary':'test','use_ai':True}).status_code,409)
+
+    def test_origin(self):
+        self.assertEqual(client.post('/api/triage',json={'summary':'a'},headers={'Origin':'https://example.org'}).status_code,403)
+
+    def test_priority(self):
+        self.assertEqual([t.policy(x)[0] for x in [self.a,self.b,self.c]],[2,1,0])
 
     def test_conflict(self):
         self.assertEqual(t.policy(self.c+self.b)[0],1)
@@ -44,17 +61,3 @@ class Tests(unittest.TestCase):
                 dict(stop_reason='end_turn',content=[dict(text=t.json.dumps(payload))])).encode()
             self.assertEqual(t.assess(self.b,t.claude)['quote'],'管理画面')
 
-    def test_excel(self):
-        with TemporaryDirectory() as folder:
-            path=Path(folder)/'demo.xlsx'
-            book=Workbook()
-            with SAMPLE.open(encoding='utf8') as f:
-                for row in csv.reader(f):
-                    book.active.append(row)
-            book.active.append(row)
-            book.save(path)
-            self.assertEqual(t.run(path),t.run(SAMPLE))
-
-    def test_escape(self):
-        page=review.render([dict(t.assess(self.a),report='</textarea><script>bad()')])
-        self.assertNotIn('<script>bad()',page)

@@ -1,46 +1,28 @@
 # AgenticTriage
 
-決定木で抽出した案件をCSVまたはExcelからまとめ、一次判定と共有案をブラウザでレビューするローカル版。既定では通信しない。サンプルはすべて架空。
+Teamsの投稿やベンダーの発表文から一次判定と共有案を作るローカルWebアプリ。ファイルの準備は不要。
 
-## WSLで試す（Python 3.11以上を推奨）
+## WSLで起動
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
 python -m unittest -v
-python triage.py examples/demo.csv -o output/demo.csv
-python review.py output/demo.csv
-explorer.exe output
+python app.py
 ```
 
-demo.html を開く。緊急確認・要確認・静観候補の順に3件が並ぶ。共有案を編集し、レビュー結果をJSON保存する。画面を閉じると編集内容は消える。再実行時は出力名を変更する。
+[レビュー画面](http://127.0.0.1:8765) で「サンプル入力」→「一次判定する」を選ぶ。架空の公開ゲートウェイの例では「緊急確認」となる。
 
-## Claudeを使う
+## 日々の利用
 
-承認された環境で ANTHROPIC_API_KEY と ANTHROPIC_MODEL を環境変数に設定する。キーをリポジトリに保存しない。実行にはAPI利用料が発生する。
+1. 本文を1案件ずつ貼る。製品名と出典は任意。異なるCVEを複数含む場合は分ける。
+2. 判明済みの条件だけを追加する。不明な項目は不明のまま残す。
+3. 本文をAIで分析する場合は「Claudeで本文を分析する」を選択。オフでは本文からCVE番号を抽出し、確認済み条件のみで優先度を決定する。
+4. 根拠・共有案を確認し、必要に応じて編集する。レビュー結果を選択しJSONで保存する。入力変更・再読み込みで未保存の結果は消える。JSONには入力原文も含まれるため公開しない。
 
-```bash
-python triage.py examples/demo.csv --claude -o output/ai.csv
-python review.py output/ai.csv
-```
+## Claudeの利用
 
-指定時だけ案件ごとに下表の列と4つの [Skills](.claude/skills) をAnthropic Messages APIへ送信する。1案件1回、直列実行。原文や出典に社内情報・契約情報が含まれる場合は送信許可を確認する。モデル出力の引用と最低優先度をPythonで検査する。AI処理失敗時は対象を要確認以上に残し、CSV保存後に終了コード2を返す。通信を伴う実環境テストは未実施。
+起動前にサーバー環境の ANTHROPIC_API_KEY と ANTHROPIC_MODEL に利用可能なキーとモデルIDを設定する。画面で明示した場合だけ、入力と [4つのSkills](.claude/skills) をAnthropic Messages APIへ送信する。1件1回の有料API呼び出し。外部送信が許可された情報のみを使用する。モデルの引用が原文にない場合や処理失敗時は要確認以上に残す。APIはモックで検証。
 
-## 入力仕様
-
-UTF-8 CSV または .xlsx のアクティブシート。先頭行は [サンプル](examples/demo.csv) と同じ列名を使う。信頼できる作成元の値のみの表を使用する。
-
-| 列 | 意味 |
-|---|---|
-| id / product / summary / source | 必須。識別子、製品、根拠原文、出典。識別子は大文字に統一して統合 |
-| impact | rce / bypass / dos / other / unknown |
-| auth | 認証が必要なら yes |
-| exposed | 対象機能が外部公開なら yes |
-| exploited | 実悪用が確認されたら yes |
-| usage | 顧客で利用中は yes、未使用を確認済みなら no |
-| alias | 通称。話題性共有の候補 |
-
-真偽列は yes / no / unknown。空欄は unknown。no は否定の根拠がある場合に限る。出力先や入力原本は private/ または output/ に置く。レビューJSONも公開しない。
-
-[基本設計](docs/design.md) に判断条件と今後の構成を記載。ルールは暫定。現行の社内決定木、各社のExcel固有列、外部情報の自動収集、Teams投稿、定期実行、顧客別永続化は未接続。
+[基本設計](docs/design.md) を参照。ローカル単独利用を想定。自動収集、Teams投稿、永続保存、既存の決定木は未接続。Excelは将来の承認済み成果物の出力に限定する。

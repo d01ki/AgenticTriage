@@ -1,4 +1,0 @@
-id,product,summary,source,impact,auth,exposed,exploited,usage,alias
-DEMO-1,Example Gateway,公開ゲートウェイで認証不要のコード実行が可能。,架空の公告A,rce,no,yes,unknown,yes,
-DEMO-2,Example Admin,管理画面の認証に問題がある。公開状態は未確認。,架空の公告B,bypass,unknown,unknown,unknown,unknown,Sample Wave
-DEMO-3,Example Router,資産台帳と拠点一覧で未使用を確認済み。,架空の台帳C,dos,yes,no,no,no,
